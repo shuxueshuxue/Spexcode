@@ -7,6 +7,7 @@ code:
   - distribution/gugu/spexcode/app.js
 related:
   - distribution/gugu/spexcode/tools.js
+  - distribution/gugu/spexcode/server.mjs
   - distribution/gugu/spexcode/spex-in.mjs
   - distribution/gugu/spexcode/index.html
   - distribution/gugu/spexcode/style.css
@@ -36,8 +37,8 @@ names a node. Diagrams are drawn in the tab with archify's renderer bundled for 
 dashboard draws, with its focus behaviour; a diagram that cannot be drawn shows archify's reason in its own slot.
 
 **Why a program.** Drift is a computation over git, and a gugu tab runs in a sandbox with no process, no git and no
-network to this machine — so the tab cannot run `spex` and cannot reach `spex serve`. The App's program (`tools.js`)
-can: it runs with the person's rights, the tab calls its two tools (`graph`, `node`) through the host, and both are
+network to this machine — so the tab cannot run `spex` and cannot reach `spex serve`. The App's program (`tools.js`, served by
+`server.mjs`) can: it is a command of the App's own, because gugu lets a `tools` module start no subprocess, so it runs with the person's rights; the tab calls its two tools (`graph`, `node`) through the host, and both are
 page-only, so no agent sees them — an agent has a shell and runs `spex` itself. Which working copy they read is
 gugu's stamp on the call (`workspaceRoot`), never an argument: a tab beside a task on another of the person's
 computers has its call run on THAT computer, in that task's working copy, and its context names no path at all —
@@ -58,15 +59,17 @@ task's working copy. A missing capability is said plainly, with where to grant i
 
 **Work goes to gugu.** "Start here" takes the person's words and starts a new gugu session in the working copy's
 project with `[[node]]` and those words as its prompt; "Cite" puts `[[node]]` in this task's composer, where the
-person sends it or not. "Draw the atlas" starts a session with the atlas instructions every package carries. The
-tasks the App started are listed with the status gugu reports for them, verbatim, each a click away — the tab never
+person sends it or not. "Draw the atlas" starts a session with the atlas instructions every package carries. These
+actions use the host's dispatch: a new task names the local working folder without joining a chat; a citation names
+the host-provided agent and is a draft, not a send. Without that local context, explain where to open the task instead
+of guessing a folder, changing computers, or falling back to another composer. The tasks the App started are listed with the status gugu reports for them, verbatim, each a click away — the tab never
 announces work it cannot observe.
 
 **A group sees a snapshot.** The people of a group have no working copy and a phone runs no program, so what reaches
 them is a file: an agent in the group calls `share` (its one tool, agent-only) with the group's chat, and the program
 puts `<project>.spexcode` in that chat's files — the tree as the tab reads it and every node's body and diagram, no
-path of the sharer's computer. Sharing again makes that file's next version, so a group keeps one snapshot per
-project, with its history. The agent must be in the group (gugu checks the chat it hands); the file is the agent's.
+path of the sharer's computer. Sharing again replaces that file at the update timestamp just read, so a group keeps one snapshot per
+project, with its history. A conflicting update is reported without uploading a duplicate. The agent must be in the group (gugu checks the chat it hands); the file is the agent's.
 The App claims the suffix in chats (its second tab, `snapshot`), and the same page, opened for such a file, draws it
 read-only — no program, no watch, no Start here or Cite, who shared it and when above the tree. The file is a stored
 file whatever its size (its own suffix and type): a `.json` would become a live document under 1 MB and a stored
@@ -82,8 +85,7 @@ repository: `README.md` (with the pictures in `screenshots/`) is its card's page
 section for the manifest's version. That version is the App's own (`GUGU_APP_VERSION` in the generator), not
 spexcode's: a change to the App alone (its manifest, its page, its pictures) ships as a new App version with no
 spexcode release, and a release that changes the spex the App runs bumps it too — the market refuses a version it
-already has. The manifest declares gugu's App API 8, which its `subtitle` (the market's line under the name) needs: a
-gugu that knows only 7 is handed the App's version before.
+already has. The manifest declares Gugu App API 73 for dispatching to a working folder by `cwd`; older hosts are handed the previous App version.
 
 The page's helpers (`focus.js`, `prompt.js`) are classic scripts sharing one global lexical scope, so each publishes
 its namespace from inside a wrapper and leaks nothing else; `app.js` is a module and the archify bundle a module it

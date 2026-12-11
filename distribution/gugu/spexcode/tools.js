@@ -4,7 +4,7 @@
 // no git — so the tab asks here, and here runs the `spex` this App version pins (spex-command.js), in the working
 // copy gugu stamps on the call: the one of the task the tab sits beside, on the computer that task runs on (a tab
 // beside a task on another computer has its call run THERE, and knows no path of that computer). Every export of
-// this file is one tool (gugu's tools.js rule); helpers stay unexported.
+// this file is one tool, served by server.mjs; helpers stay unexported.
 import { execFile } from 'node:child_process'
 import { access, readFile } from 'node:fs/promises'
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path'
@@ -100,7 +100,7 @@ export const share = {
     // gugu hands a program on `node` the page's `gugu` as a global; this is the one call that uses it.
     const { files } = globalThis.gugu
     const earlier = (await files.list({ chat, folder: '' })).find((entry) => entry.type !== 'folder' && entry.name === name)
-    if (earlier) await files.replace(earlier, content, { expectedVersion: earlier.version })
+    if (earlier) await files.replace(earlier, content, { expectedUpdatedAt: earlier.updatedAt })
     else await files.upload({ chat }, new File([content], name, { type: content.type }))
     return { file: name, newVersion: Boolean(earlier), nodes: tree.nodes.length, bytes: content.size }
   },

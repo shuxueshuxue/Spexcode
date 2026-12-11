@@ -1,1 +1,1 @@
-Follows the working copy of the task it sits beside and refreshes when anything under .spec/ changes. Needs a gugu with App interface 25.
+Start work, draw an atlas and cite a node in the current task again. Sharing the same project updates the existing group snapshot. Requires Gugu App interface 73.

@@ -105,13 +105,39 @@ test('the gugu App\'s program runs the spex its version pins, in the working cop
     await assert.rejects(tools.node.run({ path: '.spec/../secret.md' }, stamp), /is not a spec\.md under/)
     await assert.rejects(tools.graph.run({}, {}), /no working copy/)
     await assert.rejects(tools.graph.run({}, { workspaceRoot: 'relative/path' }), /no working copy/)
+    // The program as gugu starts it: the manifest's own command, spoken to over MCP. It has to be a command: gugu runs a
+    // `tools` module without the right to start `npx`, and the tab then shows no tree at all.
+    const [program] = JSON.parse(readFileSync(join(root, 'distribution/gugu/spexcode/manifest.json'), 'utf8')).contributes.mcpServers
+    assert.deepEqual([program.name, program.command, 'tools' in program], ['spexcode', 'node', false])
+    const ask = (id, method, params) => JSON.stringify({ jsonrpc: '2.0', id, method, params })
+    const graphCall = (id, meta) => ask(id, 'tools/call', { name: 'graph', arguments: {}, _meta: meta })
+    const served = spawnSync(process.execPath, ['--import', 'data:text/javascript,globalThis.gugu={withCall:(_,work)=>work()}', ...program.args], {
+      cwd: join(root, 'distribution/gugu/spexcode'), encoding: 'utf8',
+      input: [ask(1, 'initialize', { protocolVersion: '2025-06-18' }), JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }), ask(2, 'tools/list'), graphCall(3, { 'gugu/workspaceRoot': work }), graphCall(4, {}), ask(5, 'resources/list')].join('\n') + '\n',
+    })
+    const answers = Object.fromEntries(served.stdout.trim().split('\n').map((line) => JSON.parse(line)).map((answer) => [answer.id, answer]))
+    assert.deepEqual(Object.keys(answers), ['1', '2', '3', '4', '5'], served.stderr)
+    assert.equal(answers[1].result.protocolVersion, '2025-06-18')
+    assert.deepEqual(answers[2].result.tools.map((tool) => [tool.name, tool._meta.ui.visibility]).sort(), [['graph', ['app']], ['node', ['app']], ['share', ['model']]])
+    assert.deepEqual(JSON.parse(answers[3].result.content[0].text), tree)
+    assert.equal(answers[4].result.isError, true)
+    assert.match(answers[4].result.content[0].text, /no working copy/)
+    assert.equal(answers[5].error.code, -32601)
     // share: one file per project in the chat, its next version when it is there already, readable with no program.
     const chatFiles = []
     const calls = []
+    const firstUpdatedAt = '2026-12-01T12:00:00Z'
+    const secondUpdatedAt = '2026-12-01T12:01:00Z'
     globalThis.gugu = { files: {
       list: async (place) => { calls.push(['list', place]); return chatFiles },
-      upload: async (place, file) => { calls.push(['upload', place, file.name, file.type]); chatFiles.push({ id: 'f1', name: file.name, type: 'binary', version: 1, bytes: await file.text() }); return [chatFiles.at(-1)] },
-      replace: async (entry, blob, options) => { calls.push(['replace', entry.id, options]); entry.version += 1; entry.bytes = await blob.text() },
+      upload: async (place, file) => { calls.push(['upload', place, file.name, file.type]); chatFiles.push({ id: 'f1', name: file.name, type: 'binary', updatedAt: firstUpdatedAt, bytes: await file.text() }); return [chatFiles.at(-1)] },
+      replace: async (entry, blob, options) => {
+        calls.push(['replace', entry.id, options])
+        assert.deepEqual(Object.keys(options), ['expectedUpdatedAt'])
+        if (options.expectedUpdatedAt !== firstUpdatedAt) throw new Error('content-changed')
+        entry.updatedAt = secondUpdatedAt
+        entry.bytes = await blob.text()
+      },
     } }
     try {
       const first = await tools.share.run({ chat: 'c1' }, stamp)
@@ -124,8 +150,11 @@ test('the gugu App\'s program runs the spex its version pins, in the working cop
       assert.equal(JSON.stringify(snapshot).includes(work), false, 'no path of the sharer\'s computer goes into the chat')
       const again = await tools.share.run({ chat: 'c1' }, stamp)
       assert.equal(again.newVersion, true)
-      assert.deepEqual(calls.at(-1), ['replace', 'f1', { expectedVersion: 1 }])
+      assert.deepEqual(calls.at(-1), ['replace', 'f1', { expectedUpdatedAt: firstUpdatedAt }])
       assert.equal(chatFiles.length, 1)
+      await assert.rejects(tools.share.run({ chat: 'c1' }, stamp), /content-changed/)
+      assert.deepEqual(calls.at(-1), ['replace', 'f1', { expectedUpdatedAt: secondUpdatedAt }])
+      assert.equal(calls.filter(([verb]) => verb === 'upload').length, 1, 'no duplicate upload if replacement is refused')
     } finally {
       delete globalThis.gugu
     }
@@ -235,7 +264,7 @@ test('every package names only files that exist, and the ZCode skill points at t
   assert.equal('description' in manifest, false)
   assert.ok([...manifest.contributes.instructions].length <= 160, manifest.contributes.instructions)
   for (const tab of manifest.contributes.tabs) assert.ok(existsSync(join(root, 'distribution/gugu/spexcode', tab.entry)), tab.entry)
-  for (const server of manifest.contributes.mcpServers) assert.ok(existsSync(join(root, 'distribution/gugu/spexcode', server.tools)), server.tools)
+  for (const server of manifest.contributes.mcpServers) assert.ok(existsSync(join(root, 'distribution/gugu/spexcode', server.args[0])), server.args[0])
   assert.ok(existsSync(join(root, 'distribution/gugu/spexcode', manifest.icon)))
   for (const name of ['atlas', 'spexcode']) assert.ok(existsSync(join(root, 'distribution/gugu/spexcode', manifest.contributes.skills, name, 'SKILL.md')), name)
   // The gugu skill tells an agent to run the same spex the tab's program runs.
@@ -285,7 +314,10 @@ test('every package names only files that exist, and the ZCode skill points at t
 // The gugu App's page, run in a bare stand-in for the DOM with a stand-in bridge whose program answers are held and
 // let go by the test — no clock. Two things a reading of the code does not settle: reads go out one at a time, and a
 // read still out when the tab moves to another task is dropped rather than drawn there.
-function guguPage({ file = null } = {}) {
+const LOCAL_AGENT = 'user:00000000-0000-0000-0000-000000000001'
+const HERE = { id: 'session:sA', sessionId: 'sA', root: '/A', projectId: 'pA', agentId: LOCAL_AGENT }
+
+function guguPage({ file = null, workspace = HERE, canControl = true, denyDispatch = false } = {}) {
   const byId = new Map()
   class El {
     constructor(tag = 'div', id = null) { Object.assign(this, { tagName: tag, id, children: [], hidden: false, className: '', dataset: {}, style: {}, value: '', placeholder: '', scrollTop: 0, attrs: {} }); this._text = '' }
@@ -296,7 +328,8 @@ function guguPage({ file = null } = {}) {
     replaceChildren(...nodes) { this.children = nodes; this._text = '' }
     setAttribute(k, v) { this.attrs[k] = String(v) }
     getAttribute(k) { return this.attrs[k] ?? null }
-    addEventListener() {}
+    addEventListener(event, listener) { (this.events ??= {})[event] = listener }
+    click() { this.events?.click?.() }
     querySelector() { return null }
     focus() {}
     walk() { return [this, ...this.children.flatMap((c) => c.walk())] }
@@ -312,6 +345,8 @@ function guguPage({ file = null } = {}) {
   const asks = []
   const reported = []
   const hooks = {}
+  const dispatched = []
+  const retired = []
   // gugu stamps each call with the working copy of the task the tab sits beside AT THAT MOMENT (`workspaceRoot`).
   let stamped = file ? null : '/A'
   const tree = (root) => ({ title: root, spex: '0', nodes: [{ id: `${root}-top`, parent: null, path: `.spec/${root}-top/spec.md`, title: `${root} top`, desc: '', code: [], status: 'merged', drift: 0, driftFiles: [], version: 1, diagram: false }] })
@@ -326,7 +361,15 @@ function guguPage({ file = null } = {}) {
     } })),
     getContext: async () => (file
       ? { locale: 'en', themeMode: 'light', capabilities: ['files:read'], chat: { id: 'c1' }, file }
-      : { locale: 'en', themeMode: 'light', capabilities: ['files:read', 'agents:read', 'agents:control', 'agents:tools'], workspace: { id: 'session:sA', sessionId: 'sA', root: '/A', projectId: 'pA' } }),
+      : { locale: 'en', themeMode: 'light', capabilities: ['files:read', 'agents:read', 'agents:tools', ...(canControl ? ['agents:control'] : [])],
+          chat: { id: '00000000-0000-0000-0000-000000000009' }, workspace }),
+    dispatch: async (text, options) => {
+      dispatched.push([text, JSON.parse(JSON.stringify(options))])
+      if (denyDispatch) throw new Error('Action refused by the host')
+      return { to: { agent: options.to.agent ?? LOCAL_AGENT } }
+    },
+    spawnAgent: async () => { retired.push('spawnAgent'); throw new Error('gugu.spawnAgent is gone') },
+    compose: async () => { retired.push('compose'); throw new Error('gugu.compose is gone') },
     onContextChanged: (fn) => { hooks.context = (next) => { stamped = next.workspace?.root ?? stamped; fn(next) } },
     onCommand: (fn) => { hooks.command = fn },
     onAgentsChanged() {},
@@ -348,7 +391,7 @@ function guguPage({ file = null } = {}) {
   const answer = async (tool) => { const a = open().find((x) => x.tool === tool); a.done = true; a.answer(); await settle() }
   const drawn = () => document.getElementById('tree').walk().filter((e) => e.className === 'label').map((e) => e.textContent)
   const graphs = () => asks.filter((a) => a.tool === 'graph')
-  return { asks, reported, hooks, settle, open, answer, drawn, graphs, document, error: () => document.getElementById('error') }
+  return { asks, reported, hooks, settle, open, answer, drawn, graphs, document, dispatched, retired, error: () => document.getElementById('error') }
 }
 
 test('the gugu App reads the tree one read at a time, and once more for what changed meanwhile', async () => {
@@ -392,4 +435,65 @@ test('the gugu App opened for a shared snapshot draws that file, with no program
   assert.match(p.document.getElementById('tree-note').textContent, /1 nodes · 1 drifted · Shared by Kip/)
   assert.deepEqual(p.document.acts.map((a) => a.hidden), [true, true], 'cite and start need a task: hidden')
   assert.deepEqual(p.reported, [])
+})
+
+async function openedGuguTask(options) {
+  const p = guguPage(options)
+  await p.settle()
+  while (p.open().length) await p.answer(p.open()[0].tool)
+  return p
+}
+
+test('Start here and Draw dispatch a new task in the current working copy without joining the surrounding chat', async () => {
+  const p = await openedGuguTask()
+  const ask = p.document.getElementById('ask')
+  ask.value = 'Only inspect this example'
+  p.document.getElementById('start').click()
+  await p.settle()
+  p.hooks.command('draw')
+  await p.settle()
+  assert.deepEqual(p.dispatched, [
+    ['[[A-top]] Only inspect this example', { to: { new: true }, spawn: { cwd: '/A', chat: 'not_in_any_chat' } }],
+    ['draw', { to: { new: true }, spawn: { cwd: '/A', chat: 'not_in_any_chat', title: 'SpexCode atlas' } }],
+  ])
+  assert.deepEqual(p.retired, [])
+  assert.equal(ask.value, '')
+})
+
+test('Cite drafts into this task only, even when its agent identity first arrives after the tree', async () => {
+  const p = await openedGuguTask({ workspace: { ...HERE, agentId: undefined } })
+  p.hooks.context({ workspace: HERE })
+  p.document.getElementById('cite').click()
+  await p.settle()
+  assert.deepEqual(p.dispatched, [['[[A-top]] ', { draft: true, to: { agent: LOCAL_AGENT } }]])
+  assert.deepEqual(p.retired, [])
+  assert.match(p.document.getElementById('act-note').textContent, /composer/)
+  assert.equal(p.graphs().length, 1, 'the later identity alone does not reread the working copy')
+})
+
+test('a remote or ungranted working copy does not silently start a local task or cite into another task', async () => {
+  const p = await openedGuguTask({ workspace: { id: HERE.id, sessionId: HERE.sessionId, agentId: LOCAL_AGENT, deviceId: 'remote' } })
+  p.hooks.command('draw')
+  p.document.getElementById('cite').click()
+  await p.settle()
+  assert.deepEqual(p.dispatched, [])
+  assert.deepEqual(p.retired, [])
+  assert.match(p.document.getElementById('act-note').textContent, /computer/)
+  const noControl = await openedGuguTask({ canControl: false })
+  noControl.hooks.command('draw')
+  await noControl.settle()
+  assert.deepEqual(noControl.dispatched, [])
+  assert.match(noControl.document.getElementById('act-note').textContent, /start and steer agents/)
+})
+
+test('a refused new task has no second dispatch and keeps the typed request', async () => {
+  const p = await openedGuguTask({ denyDispatch: true })
+  const ask = p.document.getElementById('ask')
+  ask.value = 'Keep this'
+  p.document.getElementById('start').click()
+  await p.settle()
+  assert.equal(p.dispatched.length, 1)
+  assert.deepEqual(p.retired, [])
+  assert.equal(ask.value, 'Keep this')
+  assert.match(p.error().textContent, /refused by the host/)
 })

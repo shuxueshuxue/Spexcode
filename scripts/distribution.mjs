@@ -27,7 +27,7 @@ const PENGUIN_VERSION = '2026.09.10.1'
 // The gugu App's version is its own: gugu's market lists the App by it, so a change to the App alone (its manifest, its
 // page) ships as a new App version with no spexcode release. The spex it runs is still the root version
 // (spex-command.js): when a release changes that, bump this too — the market refuses a version it already has.
-const GUGU_APP_VERSION = '0.9.0'
+const GUGU_APP_VERSION = '0.9.1'
 
 const preset = seedFiles().get(join('skills', 'atlas', 'spec.md'))
 if (!preset) throw new Error('.spec/spexcode/.plugins/skills/atlas/spec.md is missing')
@@ -284,8 +284,8 @@ const files = new Map([
     license: 'MIT',
     categories: ['developer'],
     version: GUGU_APP_VERSION,
-    // 25: gugu's App interface with working copies as { workspace }; earlier clients keep the previous App version.
-    apiVersion: 25,
+    // 73: dispatch spawns name the working folder as cwd; older clients keep the previous App version.
+    apiVersion: 73,
     platforms: ['desktop', 'phone'],
     engines: { gugu: '>=0.3.1' },
     entry: 'index.html',
@@ -298,7 +298,8 @@ const files = new Map([
         // A tab that claims files opens only for one: the snapshot a group was given, drawn by the same page.
         { name: 'snapshot', title: 'SpexCode', entry: 'index.html', icon: 'icon.png', opensFiles: { chat: ['.spexcode'] } },
       ],
-      mcpServers: [{ tools: 'tools.js' }],
+      // A command, not `tools: 'tools.js'`: from App interface 29 gugu lets a tools module start no subprocess.
+      mcpServers: [{ name: 'spexcode', command: 'node', args: ['server.mjs'] }],
       skills: 'skills',
       instructions: 'Read skill spexcode in a repository with a .spec/ tree; skill atlas draws its diagrams. spexcode__share puts the tree into a group.',
     },

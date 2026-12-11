@@ -24,8 +24,8 @@
   "categories": [
     "developer"
   ],
-  "version": "0.9.0",
-  "apiVersion": 25,
+  "version": "0.9.1",
+  "apiVersion": 73,
   "platforms": [
     "desktop",
     "phone"
@@ -76,7 +76,11 @@
     ],
     "mcpServers": [
       {
-        "tools": "tools.js"
+        "name": "spexcode",
+        "command": "node",
+        "args": [
+          "server.mjs"
+        ]
       }
     ],
     "skills": "skills",

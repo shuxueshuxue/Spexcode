@@ -100,7 +100,7 @@ export const share = {
     // gugu hands a program on `node` the page's `gugu` as a global; this is the one call that uses it.
     const { files } = globalThis.gugu
     const earlier = (await files.list({ chat, folder: '' })).find((entry) => entry.type !== 'folder' && entry.name === name)
-    if (earlier) await files.replace(earlier, content, { expectedVersion: earlier.version })
+    if (earlier) await files.replace(earlier, content, { expectedUpdatedAt: earlier.updatedAt })
     else await files.upload({ chat }, new File([content], name, { type: content.type }))
     return { file: name, newVersion: Boolean(earlier), nodes: tree.nodes.length, bytes: content.size }
   },

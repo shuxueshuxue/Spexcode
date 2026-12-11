@@ -28,6 +28,9 @@ const WORDS = {
     started: 'Started a new task on this node.',
     drawStarted: 'Started a task that draws the atlas.',
     needControl: 'Starting a task needs "start and steer agents" for SpexCode on the App page.',
+    needLocalWork: 'Open SpexCode next to a task on this computer and allow it to read that working copy.',
+    needLocalComposer: 'Open this task on its computer before citing it in the composer.',
+    needDispatch: 'Update Gugu to use SpexCode task actions.',
     open: 'Open',
     shared: (who, when) => `Shared by ${who} · ${when}`,
     notSnapshot: (name) => `${name} is not a SpexCode snapshot.`,
@@ -51,6 +54,9 @@ const WORDS = {
     started: '已在这个节点上起了一条新任务。',
     drawStarted: '已起一条任务去画规格图。',
     needControl: '起任务要在「App」页给 SpexCode 打开「启动和操控 agent」。',
+    needLocalWork: '请在这台电脑的一条任务旁打开 SpexCode，并允许它读取该工作副本。',
+    needLocalComposer: '请到这条任务所在的电脑打开它，再引用到输入框。',
+    needDispatch: '请更新咕咕后再使用 SpexCode 的任务操作。',
     open: '打开',
     shared: (who, when) => `${who} 分享于 ${when}`,
     notSnapshot: (name) => `${name} 不是 SpexCode 的快照。`,
@@ -62,7 +68,7 @@ let t = WORDS.en
 let context = null
 let renderDiagram = null
 let markdown = null
-let place = { session: null, workspace: null, root: null, project: null }
+let place = { session: null, workspace: null, root: null, agent: null }
 let tree = { byId: new Map(), roots: [] }
 let current = null
 let unwatch = null
@@ -251,12 +257,23 @@ async function drawDiagram(node, text) {
   }
 }
 
-// A new task is a gugu session of its own, in this working copy's project; what it does is the person's words.
+function actionNote(message) {
+  $($('atlas').hidden ? 'empty-text' : 'act-note').textContent = message
+}
+
+// A new task is a gugu session of its own, in this working copy, not a new member of the chat the tab happens to be in.
 async function startTask(prompt, title, note) {
-  if (!has('agents:control')) { $('act-note').textContent = t.needControl; return false }
+  if (snapshot) return false
+  if (!has('agents:control')) { actionNote(t.needControl); return false }
+  if (typeof window.gugu.dispatch !== 'function') { actionNote(t.needDispatch); return false }
+  if (!place.session || !place.root) { actionNote(t.needLocalWork); return false }
   try {
-    await window.gugu.spawnAgent(prompt, { title, project: place.project ?? place.root })
-    $('act-note').textContent = note
+    const result = await window.gugu.dispatch(prompt, {
+      to: { new: true },
+      spawn: { cwd: place.root, chat: 'not_in_any_chat', ...(title ? { title } : {}) },
+    })
+    if (result?.cancelled) return false
+    actionNote(note)
     await paintAgents()
     return true
   } catch (error) {
@@ -274,10 +291,12 @@ async function startHere() {
 
 async function cite() {
   const node = tree.byId.get(current)
-  if (!node) return
+  if (!node || snapshot) return
+  if (typeof window.gugu.dispatch !== 'function') return actionNote(t.needDispatch)
+  if (!place.agent) return actionNote(t.needLocalComposer)
   try {
-    await window.gugu.compose(`[[${node.id}]] `, { session: place.session })
-    $('act-note').textContent = t.cited
+    const result = await window.gugu.dispatch(`[[${node.id}]] `, { draft: true, to: { agent: place.agent } })
+    if (!result?.cancelled) actionNote(t.cited)
   } catch (error) {
     fail(error)
   }
@@ -319,14 +338,19 @@ function scheduleLoad() {
   pendingLoad = setTimeout(() => { pendingLoad = null; void load() }, 600)
 }
 
-// The session this tab sits beside: its working copy, its project, and the watch on that working copy's `.spec/`.
+// The session this tab sits beside: its working copy, its local agent, and the watch on that working copy's `.spec/`.
 function bind(next) {
   // A session's working copy (ctx.workspace with a sessionId); a page opened on a project's file has no session here.
   const work = next.workspace?.sessionId ? next.workspace : null
-  if ((work?.sessionId ?? null) === place.session && (work?.root ?? null) === place.root) return false
+  const here = !work?.deviceId && work?.thisMachine !== false
+  const session = work?.sessionId ?? null
+  const root = here ? work?.root ?? null : null
+  const moved = session !== place.session || root !== place.root
+  // A host can report the identity later without moving the tab or changing the working copy.
+  place = { session, workspace: work?.id ?? null, root, agent: here ? work?.agentId ?? null : null }
+  if (!moved) return false
   unwatch?.()
   unwatch = null
-  place = { session: work?.sessionId ?? null, workspace: work?.id ?? null, root: work?.root ?? null, project: work?.projectId ?? null }
   // A read still out was for the place left behind: when it comes back it is dropped, never drawn here.
   loadSeq += 1
   tree = { byId: new Map(), roots: [] }

@@ -105,6 +105,24 @@ test('the gugu App\'s program runs the spex its version pins, in the working cop
     await assert.rejects(tools.node.run({ path: '.spec/../secret.md' }, stamp), /is not a spec\.md under/)
     await assert.rejects(tools.graph.run({}, {}), /no working copy/)
     await assert.rejects(tools.graph.run({}, { workspaceRoot: 'relative/path' }), /no working copy/)
+    // The program as gugu starts it: the manifest's own command, spoken to over MCP. It has to be a command: gugu runs a
+    // `tools` module without the right to start `npx`, and the tab then shows no tree at all.
+    const [program] = JSON.parse(readFileSync(join(root, 'distribution/gugu/spexcode/manifest.json'), 'utf8')).contributes.mcpServers
+    assert.deepEqual([program.name, program.command, 'tools' in program], ['spexcode', 'node', false])
+    const ask = (id, method, params) => JSON.stringify({ jsonrpc: '2.0', id, method, params })
+    const graphCall = (id, meta) => ask(id, 'tools/call', { name: 'graph', arguments: {}, _meta: meta })
+    const served = spawnSync(process.execPath, ['--import', 'data:text/javascript,globalThis.gugu={withCall:(_,work)=>work()}', ...program.args], {
+      cwd: join(root, 'distribution/gugu/spexcode'), encoding: 'utf8',
+      input: [ask(1, 'initialize', { protocolVersion: '2025-06-18' }), JSON.stringify({ jsonrpc: '2.0', method: 'notifications/initialized' }), ask(2, 'tools/list'), graphCall(3, { 'gugu/workspaceRoot': work }), graphCall(4, {}), ask(5, 'resources/list')].join('\n') + '\n',
+    })
+    const answers = Object.fromEntries(served.stdout.trim().split('\n').map((line) => JSON.parse(line)).map((answer) => [answer.id, answer]))
+    assert.deepEqual(Object.keys(answers), ['1', '2', '3', '4', '5'], served.stderr)
+    assert.equal(answers[1].result.protocolVersion, '2025-06-18')
+    assert.deepEqual(answers[2].result.tools.map((tool) => [tool.name, tool._meta.ui.visibility]).sort(), [['graph', ['app']], ['node', ['app']], ['share', ['model']]])
+    assert.deepEqual(JSON.parse(answers[3].result.content[0].text), tree)
+    assert.equal(answers[4].result.isError, true)
+    assert.match(answers[4].result.content[0].text, /no working copy/)
+    assert.equal(answers[5].error.code, -32601)
     // share: one file per project in the chat, its next version when it is there already, readable with no program.
     const chatFiles = []
     const calls = []
@@ -246,7 +264,7 @@ test('every package names only files that exist, and the ZCode skill points at t
   assert.equal('description' in manifest, false)
   assert.ok([...manifest.contributes.instructions].length <= 160, manifest.contributes.instructions)
   for (const tab of manifest.contributes.tabs) assert.ok(existsSync(join(root, 'distribution/gugu/spexcode', tab.entry)), tab.entry)
-  for (const server of manifest.contributes.mcpServers) assert.ok(existsSync(join(root, 'distribution/gugu/spexcode', server.tools)), server.tools)
+  for (const server of manifest.contributes.mcpServers) assert.ok(existsSync(join(root, 'distribution/gugu/spexcode', server.args[0])), server.args[0])
   assert.ok(existsSync(join(root, 'distribution/gugu/spexcode', manifest.icon)))
   for (const name of ['atlas', 'spexcode']) assert.ok(existsSync(join(root, 'distribution/gugu/spexcode', manifest.contributes.skills, name, 'SKILL.md')), name)
   // The gugu skill tells an agent to run the same spex the tab's program runs.

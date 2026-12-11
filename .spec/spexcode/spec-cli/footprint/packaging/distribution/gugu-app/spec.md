@@ -7,6 +7,7 @@ code:
   - distribution/gugu/spexcode/app.js
 related:
   - distribution/gugu/spexcode/tools.js
+  - distribution/gugu/spexcode/server.mjs
   - distribution/gugu/spexcode/spex-in.mjs
   - distribution/gugu/spexcode/index.html
   - distribution/gugu/spexcode/style.css
@@ -36,8 +37,8 @@ names a node. Diagrams are drawn in the tab with archify's renderer bundled for 
 dashboard draws, with its focus behaviour; a diagram that cannot be drawn shows archify's reason in its own slot.
 
 **Why a program.** Drift is a computation over git, and a gugu tab runs in a sandbox with no process, no git and no
-network to this machine — so the tab cannot run `spex` and cannot reach `spex serve`. The App's program (`tools.js`)
-can: it runs with the person's rights, the tab calls its two tools (`graph`, `node`) through the host, and both are
+network to this machine — so the tab cannot run `spex` and cannot reach `spex serve`. The App's program (`tools.js`, served by
+`server.mjs`) can: it is a command of the App's own, because gugu lets a `tools` module start no subprocess, so it runs with the person's rights; the tab calls its two tools (`graph`, `node`) through the host, and both are
 page-only, so no agent sees them — an agent has a shell and runs `spex` itself. Which working copy they read is
 gugu's stamp on the call (`workspaceRoot`), never an argument: a tab beside a task on another of the person's
 computers has its call run on THAT computer, in that task's working copy, and its context names no path at all —

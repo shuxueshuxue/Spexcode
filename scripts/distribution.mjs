@@ -298,7 +298,8 @@ const files = new Map([
         // A tab that claims files opens only for one: the snapshot a group was given, drawn by the same page.
         { name: 'snapshot', title: 'SpexCode', entry: 'index.html', icon: 'icon.png', opensFiles: { chat: ['.spexcode'] } },
       ],
-      mcpServers: [{ tools: 'tools.js' }],
+      // A command, not `tools: 'tools.js'`: from App interface 29 gugu lets a tools module start no subprocess.
+      mcpServers: [{ name: 'spexcode', command: 'node', args: ['server.mjs'] }],
       skills: 'skills',
       instructions: 'Read skill spexcode in a repository with a .spec/ tree; skill atlas draws its diagrams. spexcode__share puts the tree into a group.',
     },

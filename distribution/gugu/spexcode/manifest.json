@@ -76,7 +76,11 @@
     ],
     "mcpServers": [
       {
-        "tools": "tools.js"
+        "name": "spexcode",
+        "command": "node",
+        "args": [
+          "server.mjs"
+        ]
       }
     ],
     "skills": "skills",

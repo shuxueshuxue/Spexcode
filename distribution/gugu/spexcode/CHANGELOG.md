@@ -4,6 +4,7 @@
 
 - Start work and draw an atlas in the current local working copy, and cite a node into the current task's draft, using the current Gugu interface.
 - Update an existing group snapshot with its current file timestamp rather than creating another copy.
+- Run the App's program as its own command. Gugu no longer lets a tools module start other programs, and the tree comes from running `spex`.
 
 ## 0.9.0
 

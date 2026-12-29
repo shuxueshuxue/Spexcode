@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.9.2
+
+- New icon.
+
 ## 0.9.1
 
 - Start work and draw an atlas in the current local working copy, and cite a node into the current task's draft, using the current Gugu interface.
